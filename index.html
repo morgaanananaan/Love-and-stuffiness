@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>любовь ит душно</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #111; color: #eee; font-family: sans-serif; overflow: hidden; }
+  #viewer { position: absolute; inset: 0 0 56px 0; overflow: hidden; touch-action: none; display: flex; align-items: center; justify-content: center; }
+  #page { max-width: 100%; max-height: 100%; user-select: none; -webkit-user-drag: none; will-change: transform; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; display: flex; align-items: center; justify-content: center; gap: 24px; background: #1b1b1b; }
+  button { width: 48px; height: 40px; font-size: 22px; background: #333; color: #eee; border: 0; border-radius: 8px; }
+  button:disabled { opacity: 0.3; }
+  #counter { min-width: 80px; text-align: center; font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="viewer"><img id="page" alt=""></div>
+<div id="bar">
+  <button id="prev">‹</button>
+  <span id="counter"></span>
+  <button id="next">›</button>
+</div>
+
+<script>
+const extension = "png";
+const pageNames = [
+  "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+  "17", "18", "19", "20", "21", "23", "25", "26", "27", "28.", "28", "29", "30", "31",
+  "32", "33", "34", "35", "36", "37", "38", "40", "41", "42", "qqq_044"
+];
+const totalPages = pageNames.length;
+
+const viewer = document.getElementById("viewer");
+const image = document.getElementById("page");
+const counter = document.getElementById("counter");
+const prevButton = document.getElementById("prev");
+const nextButton = document.getElementById("next");
+
+let currentPage = 1;
+let scale = 1;
+let offsetX = 0;
+let offsetY = 0;
+
+const pointers = new Map();
+let startDistance = 0;
+let startScale = 1;
+let swipeStartX = 0;
+let swipeStartY = 0;
+let wasPinched = false;
+
+function pageUrl(number) {
+  return encodeURI(pageNames[number - 1] + "." + extension);
+}
+
+function limitOffsets() {
+  const maxX = Math.max(0, (image.clientWidth * scale - viewer.clientWidth) / 2);
+  const maxY = Math.max(0, (image.clientHeight * scale - viewer.clientHeight) / 2);
+  offsetX = Math.min(maxX, Math.max(-maxX, offsetX));
+  offsetY = Math.min(maxY, Math.max(-maxY, offsetY));
+}
+
+function applyTransform() {
+  if (scale === 1) {
+    offsetX = 0;
+    offsetY = 0;
+  } else {
+    limitOffsets();
+  }
+  image.style.transform = "translate(" + offsetX + "px, " + offsetY + "px) scale(" + scale + ")";
+}
+
+function zoomAt(newScale, clientX, clientY) {
+  newScale = Math.min(5, Math.max(1, newScale));
+  const rect = viewer.getBoundingClientRect();
+  const pointX = clientX - rect.left - rect.width / 2;
+  const pointY = clientY - rect.top - rect.height / 2;
+  const ratio = newScale / scale;
+  offsetX = pointX - (pointX - offsetX) * ratio;
+  offsetY = pointY - (pointY - offsetY) * ratio;
+  scale = newScale;
+  applyTransform();
+}
+
+function showPage(number) {
+  if (number < 1 || number > totalPages) return;
+  currentPage = number;
+  scale = 1;
+  image.src = pageUrl(number);
+  counter.textContent = number + " / " + totalPages;
+  prevButton.disabled = number === 1;
+  nextButton.disabled = number === totalPages;
+  applyTransform();
+  if (number < totalPages) {
+    new Image().src = pageUrl(number + 1);
+  }
+}
+
+prevButton.addEventListener("click", () => showPage(currentPage - 1));
+nextButton.addEventListener("click", () => showPage(currentPage + 1));
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowLeft") showPage(currentPage - 1);
+  if (event.key === "ArrowRight") showPage(currentPage + 1);
+});
+
+viewer.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  zoomAt(scale * Math.exp(-event.deltaY * 0.0015), event.clientX, event.clientY);
+}, { passive: false });
+
+viewer.addEventListener("dblclick", (event) => {
+  zoomAt(scale > 1 ? 1 : 2.5, event.clientX, event.clientY);
+});
+
+viewer.addEventListener("pointerdown", (event) => {
+  viewer.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pointers.size === 1) {
+    swipeStartX = event.clientX;
+    swipeStartY = event.clientY;
+    wasPinched = false;
+  }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    startDistance = Math.hypot(a.x - b.x, a.y - b.y);
+    startScale = scale;
+    wasPinched = true;
+  }
+});
+
+viewer.addEventListener("pointermove", (event) => {
+  const previous = pointers.get(event.pointerId);
+  if (!previous) return;
+  const current = { x: event.clientX, y: event.clientY };
+
+  if (pointers.size === 2) {
+    pointers.set(event.pointerId, current);
+    const [a, b] = [...pointers.values()];
+    const distance = Math.hypot(a.x - b.x, a.y - b.y);
+    zoomAt(startScale * distance / startDistance, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    return;
+  }
+
+  if (pointers.size === 1 && scale > 1) {
+    offsetX += current.x - previous.x;
+    offsetY += current.y - previous.y;
+    applyTransform();
+  }
+  pointers.set(event.pointerId, current);
+});
+
+function releasePointer(event) {
+  if (!pointers.has(event.pointerId)) return;
+  const wasSingle = pointers.size === 1;
+  pointers.delete(event.pointerId);
+
+  if (wasSingle && !wasPinched && scale === 1) {
+    const dx = event.clientX - swipeStartX;
+    const dy = event.clientY - swipeStartY;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      showPage(dx < 0 ? currentPage + 1 : currentPage - 1);
+    }
+  }
+}
+
+viewer.addEventListener("pointerup", releasePointer);
+viewer.addEventListener("pointercancel", releasePointer);
+window.addEventListener("resize", applyTransform);
+
+showPage(1);
+</script>
+</body>
+</html>
